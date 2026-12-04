@@ -80,10 +80,14 @@ function setAct(i) {
   spot.classList.add('on');
 }
 let FH = 0, ST = null;
+const vtrk = $('.vtrk');
+const orbC = i => { const o = its[i].querySelector('.orb'); return o.offsetTop + o.offsetHeight / 2 };
 function followLine(dt) {
-  if (act < 0) { FH = 0; return }
-  const el = its[act], o = el.querySelector('.orb');
-  const target = o.offsetTop + o.offsetHeight / 2 - 8, st = vt.offsetTop + el.offsetTop - 70;
+  const c0 = orbC(0), cN = orbC(its.length - 1);
+  vtrk.style.top = c0 + 'px'; vtrk.style.height = Math.max(0, cN - c0) + 'px'; vfill.style.top = c0 + 'px';
+  if (act < 0) { FH = 0; vfill.style.height = '0'; return }
+  const el = its[act];
+  const target = orbC(act) - c0, st = vt.offsetTop + el.offsetTop - 70;
   FH = reduceM ? target : FH + (target - FH) * Math.min(1, .1 * dt);
   ST = ST === null || reduceM ? st : ST + (st - ST) * Math.min(1, .08 * dt);
   vfill.style.height = Math.max(0, FH) + 'px'; spot.style.top = ST + 'px';
