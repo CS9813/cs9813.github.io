@@ -385,7 +385,7 @@ async function loadVideo(k,first){const P=S.proj,v=P.videos[k];S.vi=k;setPlay(fa
  S.p=p;S.t=0;S.playing=false;simKey='';lastCut=-1;S.rows=gen(p);S.sel=null;S.hw=innerWidth<700?96:138;
  const tl=P.mode==='edit'&&!!window.CONTENT.showTimeline;$('.tlp').style.display=tl?'':'none';$('.hdk').style.display=tl?'':'none';$('#zm').style.visibility=tl?'':'hidden';
  $('.tlp').classList.remove('in');
- requestAnimationFrame(()=>{if(tl){fit();render()}else{$('#inner').innerHTML='';$('#dur').textContent=tc(p.dur)}info(null);buildCuts();
+ requestAnimationFrame(()=>{if(tl){fit();render()}else{$('#inner').innerHTML='';$('#dur').textContent=S.real?tc(p.dur):'--:--:--'}info(null);buildCuts();
   if(first){const scr=$('#scr');if(srcCard){const f=flyFrom(srcCard,scr,false);setTimeout(()=>{$('#pwrap').classList.add('show');f.style.opacity='0';setTimeout(()=>f.remove(),400)},720)}else $('#pwrap').classList.add('show')}
   setTimeout(()=>$('.tlp').classList.add('in'),first?550:80)});
  setupMonitor();setPlay(false);if(first)$('#close').focus()}
@@ -414,7 +414,7 @@ function setupMonitor(){killYT();$('#scr').innerHTML='<div id="ytbox"></div><div
  $('#bigp').onclick=e=>{e.stopPropagation();ripple();setPlay(true)};$('#scr').onclick=e=>{if(e.target.closest('#bigp'))return;if(S.playing){ripple();setPlay(false)}};
  const img=`https://i.ytimg.com/vi/${S.p.yt}/hqdefault.jpg`;$('#amb').style.background=`url(${img}) center/cover, linear-gradient(135deg,#6d28d9,#c026d3)`;
  const make=()=>{if(!S.p||!window.YT||!YT.Player)return;const p=S.p;
-  yt=new YT.Player('ytbox',{videoId:p.yt,playerVars:{controls:0,rel:0,playsinline:1,modestbranding:1},events:{onReady:()=>{if(S.p!==p)return;ytReady=true;$('#sim').style.display='none';
+  yt=new YT.Player('ytbox',{videoId:p.yt,playerVars:{controls:0,rel:0,playsinline:1,modestbranding:1},events:{onStateChange:e=>{if(S.p!==p)return;if(e.data===1)syncDur();if(e.data===0&&S.playing){S.t=S.p.dur;setPlay(false);paint(true)}},onReady:()=>{if(S.p!==p)return;ytReady=true;$('#sim').style.display='none';syncDur();
    const d=yt.getDuration();if(d>1&&!S.real&&p.mode==='edit'&&Math.abs(d/p.dur-1)>.02){const f=d/p.dur;S.rows.forEach(rw=>rw.items.forEach(it=>{it.s*=f;it.e*=f}));p.dur=d;fit();render()}}}})};
  if(window.YT&&YT.Player)make();else{window.onYouTubeIframeAPIReady=make;if(!document.getElementById('ytapi')){const s=document.createElement('script');s.id='ytapi';s.src='https://www.youtube.com/iframe_api';document.head.appendChild(s)}}}
 const HINT='<span class="hint">Preview · the real video plays here on the live site</span>';
@@ -432,9 +432,12 @@ function paint(force){if(!S.p)return;const x=S.t*S.pps,ph=$('#ph');if(ph)ph.styl
  const k=Math.floor(S.t*FPS);if(force||k!==liveKey){liveKey=k;document.querySelectorAll('.clip').forEach(c=>{const it=S.rows[+c.dataset.r].items[+c.dataset.i];c.classList.toggle('live',S.t>=it.s&&S.t<it.e)})}
  if(S.playing){const tl=$('#tlb'),px=x+S.hw;if(px>tl.scrollLeft+tl.clientWidth-60||px<tl.scrollLeft+S.hw)tl.scrollTo({left:px-tl.clientWidth*.35,behavior:'smooth'})}}
 function loop(n){const dt=Math.min(.1,(n-S.last)/1000);S.last=n;
- if(S.p&&S.playing){if(ytReady){const v=yt.getCurrentTime();if(typeof v==='number')S.t=v}else S.t+=dt;if(S.t>=S.p.dur){S.t=S.p.dur;setPlay(false)}paint()}
+ if(S.p&&ytReady)syncDur();if(S.p&&S.playing){if(ytReady){const v=yt.getCurrentTime();if(typeof v==='number')S.t=v}else S.t+=dt;if(S.t>=S.p.dur&&(!ytReady||ytEnded())){S.t=S.p.dur;setPlay(false)}paint()}
  requestAnimationFrame(loop)}
 requestAnimationFrame(loop);
+/* the video's true length comes from YouTube itself, so the timecode always matches the video */
+function syncDur(){if(window.CONTENT.showTimeline&&S.real)return;let d=0;try{d=yt.getDuration()}catch(e){}if(d>1&&Math.abs(d-S.p.dur)>.25){S.p.dur=d;$('#dur').textContent=tc(d);paint(true)}}
+function ytEnded(){try{return yt.getPlayerState()===0}catch(e){return true}}
 function setPlay(v){if(!S.p)return;if(v&&S.t>=S.p.dur-.05)seek(0);S.playing=v;if(ytReady){try{v?yt.playVideo():yt.pauseVideo()}catch(e){}}
  if(!$('#bPlay').firstChild||!$('#bPlay').querySelector('.ip'))$('#bPlay').innerHTML=PPHTML;$('#bPlay').classList.toggle('on',v);$('#bPlay').setAttribute('aria-label',v?'Pause':'Play');$('#scr').classList.toggle('playing',v);$('.tlp').classList.toggle('playing',v)}
 function ripple(){const r=document.createElement('span');r.className='rip';$('#scr').appendChild(r);setTimeout(()=>r.remove(),850)}
