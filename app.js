@@ -8,9 +8,90 @@ const fine = matchMedia('(hover:hover) and (pointer:fine)').matches;
 /* ---------- hero ---------- */
 $('#name').innerHTML = [...C.profile.firstName].map((c, i) => `<span style="--i:${i}">${esc(c)}</span>`).join('');
 $('#sur').textContent = C.profile.lastName;
+if (!C.profile.avatar) $('#avatar').classList.add('bare');
 $('#avatar').innerHTML = C.profile.avatar
   ? `<img src="${esc(C.profile.avatar)}" alt="${esc(C.profile.fullName)}">`
-  : '<span class="orbit"></span><span class="mono">CS</span>';
+  : '<div class="cm" id="cm" aria-label="CS"></div><span class="tcode" id="tcode">00:00:00:00</span>';
+if (!C.profile.avatar) clipMono();
+
+/* CS monogram: the letters are traced into rows of timeline clips. Each loop:
+   the clips are on the timeline (with small trims and slips), then a playhead
+   sweeps across and "renders" them: behind the playhead the clips collapse and the
+   crisp, solid CS logo appears. It holds with a light sheen, then breaks back into clips. */
+function clipMono() {
+  const box = $('#cm'), R = 14, rm = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let sd = 7; const rnd = () => (sd = (sd * 9301 + 49297) % 233280) / 233280;
+  const FONT = F => `800 ${F}px Unbounded, "Arial Black", sans-serif`;
+  const build = () => {
+    const cv = document.createElement('canvas'), x = cv.getContext('2d'), F = 260;
+    x.font = FONT(F);
+    const m = x.measureText('CS'), asc = m.actualBoundingBoxAscent, des = m.actualBoundingBoxDescent;
+    const l = m.actualBoundingBoxLeft, W = Math.ceil(m.actualBoundingBoxRight + l), H = Math.ceil(asc + des);
+    cv.width = W; cv.height = H; x.font = FONT(F); x.fillText('CS', l, asc);
+    const d = x.getImageData(0, 0, W, H).data, clips = [];
+    for (let r = 0; r < R; r++) {
+      const y = Math.min(H - 1, Math.round((r + .5) / R * H)); let runs = [], st = -1;
+      for (let i = 0; i <= W; i++) { const on = i < W && d[(y * W + i) * 4 + 3] > 120; if (on && st < 0) st = i; if (!on && st >= 0) { if (runs.length && st - runs[runs.length - 1][1] < 5) runs[runs.length - 1][1] = i; else runs.push([st, i]); st = -1 } }
+      runs.forEach(([a, b]) => {
+        const n = (b - a) > W * .4 ? 2 : 1, pts = [a];
+        if (n === 2) pts.push(a + (b - a) * (.38 + rnd() * .24));
+        pts.push(b); for (let k = 0; k < n; k++) clips.push({ r, a: pts[k] / W, b: pts[k + 1] / W });
+      });
+    }
+    /* the rendered logo: crisp text with the site gradient, drawn at 2x for sharpness */
+    const g = document.createElement('canvas'); g.className = 'cmr'; g.width = W * 2; g.height = H * 2;
+    const gx = g.getContext('2d'); gx.scale(2, 2); gx.font = FONT(F);
+    const gr = gx.createLinearGradient(0, 0, 0, H); gr.addColorStop(0, '#ffffff'); gr.addColorStop(.55, '#E2D4FF'); gr.addColorStop(1, '#a78bfa');
+    gx.fillStyle = gr; gx.shadowColor = 'rgba(183,148,255,.55)'; gx.shadowBlur = 18; gx.fillText('CS', l, asc);
+    box.style.aspectRatio = `${W} / ${H}`; box.style.setProperty('--rows', R);
+    const pal = ['#6d28d9', '#7c3aed', '#8b5cf6', '#a78bfa'];
+    box.innerHTML = clips.map(c => {
+      const col = rnd() < .1 ? '#c026d3' : pal[Math.floor(rnd() * pal.length)], kf = rnd() < .07;
+      return `<span class="cl" style="left:calc(${(c.a * 100).toFixed(2)}% + .75px);width:calc(${((c.b - c.a) * 100).toFixed(2)}% - 1.5px);top:${(c.r / R * 100 + 100 / R * .09).toFixed(2)}%;height:${(100 / R * .82).toFixed(2)}%;--c:${col};--dl:${(c.a * .55).toFixed(2)}s">${kf ? '<i class="kf"></i>' : ''}</span>`
+    }).join('') + '<span class="shw"><span class="sheen"></span></span><span class="ph" id="ph"></span>';
+    box.prepend(g);
+    const mk = `url(${g.toDataURL()})`, shw = box.querySelector('.shw');
+    shw.style.webkitMaskImage = mk; shw.style.maskImage = mk;
+    const ph = $('#ph'), tcode = $('#tcode'), sheen = box.querySelector('.sheen');
+    const meta = [...box.querySelectorAll('.cl')].map((el, i) => ({ el, a: clips[i].a, b: clips[i].b }));
+    if (rm) { box.classList.add('done'); g.style.clipPath = 'none'; meta.forEach(m => m.el.classList.add('gone')); return }
+    meta.forEach(m => m.el.animate([{ transform: `translateX(${(rnd() < .5 ? -1 : 1) * (50 + rnd() * 80)}px) scaleX(.3)`, opacity: 0, filter: 'blur(5px)' }, { transform: 'none', opacity: 1, filter: 'none' }],
+      { duration: 950, delay: 450 + m.a * 850 + rnd() * 150, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }));
+    /* loop: sweep 2400 → hold 2800 → break apart → clips 2600 */
+    const SW = 2400, HOLD = 2800, BACK = 2600, P = SW + HOLD + BACK, T0 = performance.now() + 2300;
+    const ease = u => u < .5 ? 4 * u * u * u : 1 - Math.pow(-2 * u + 2, 3) / 2;
+    const p2 = n => String(n).padStart(2, '0');
+    let vis = true, phase = '', cyc = -1;
+    new IntersectionObserver(e => vis = e[0].isIntersecting).observe(box);
+    g.style.clipPath = 'inset(0 100% 0 0)';
+    (function tick(n) {
+      requestAnimationFrame(tick); if (!vis) return;
+      const t = n - T0; if (t < 0) return;
+      const f = Math.floor(t / 41.7); tcode.textContent = `00:${p2(Math.floor(f / 1440) % 60)}:${p2(Math.floor(f / 24) % 60)}:${p2(f % 24)}`;
+      const k = Math.floor(t / P), c = t % P;
+      if (c < SW) {
+        if (phase !== 'sw' || k !== cyc) { phase = 'sw'; cyc = k; box.classList.remove('back'); box.classList.add('sweep'); g.style.opacity = 1 }
+        const u = ease(c / SW); ph.style.left = (u * 100) + '%'; ph.style.opacity = 1;
+        g.style.clipPath = `inset(-20% ${(100 - u * 100).toFixed(2)}% -20% -5%)`;
+        meta.forEach(m => { const gone = u >= m.a, hot = u >= m.a - .06 && u < m.a; if (gone !== m.g) { m.g = gone; m.el.classList.toggle('gone', gone) } if (hot !== m.h) { m.h = hot; m.el.classList.toggle('hot', hot) } });
+      } else if (c < SW + HOLD) {
+        if (phase !== 'hold') { phase = 'hold'; ph.style.opacity = 0; g.style.clipPath = 'none'; box.classList.add('done');
+          sheen.animate([{ transform: 'translateX(-120%) skewX(-20deg)', opacity: 0 }, { opacity: 1, offset: .3 }, { transform: 'translateX(260%) skewX(-20deg)', opacity: 0 }], { duration: 1400, delay: 300, easing: 'cubic-bezier(.4,0,.2,1)' });
+          g.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.035)', offset: .4 }, { transform: 'scale(1)' }], { duration: 900, easing: 'cubic-bezier(.3,1.6,.5,1)' }) }
+      } else if (phase !== 'back') {
+        phase = 'back'; box.classList.remove('sweep', 'done'); box.classList.add('back'); g.style.opacity = 0;
+        meta.forEach(m => { m.g = false; m.h = false; m.el.classList.remove('gone', 'hot');
+          m.el.animate([{ transform: `translateX(${(rnd() - .5) * 30}px) scaleX(.7)` }, { transform: 'none' }], { duration: 900, delay: m.a * 550, easing: 'cubic-bezier(.16,1,.3,1)', fill: 'backwards' }) });
+      }
+    })(performance.now());
+    /* trims and slips while it's sitting as clips */
+    setInterval(() => {
+      if (!vis || phase !== 'back') return; const m = meta[Math.floor(rnd() * meta.length)], q = rnd();
+      m.el.animate(q < .5 ? [{ transform: 'none' }, { transform: 'scaleX(.78)', offset: .45 }, { transform: 'none' }] : [{ transform: 'none' }, { transform: `translateX(${q < .75 ? 5 : -5}px)`, offset: .45 }, { transform: 'none' }], { duration: 850, easing: 'cubic-bezier(.65,0,.35,1)' });
+    }, 650);
+  };
+  (document.fonts ? Promise.race([document.fonts.load('800 40px Unbounded').catch(() => {}), new Promise(r => setTimeout(r, 1500))]) : Promise.resolve()).then(build);
+}
 
 /* ---------- about ---------- */
 $('#stmt').innerHTML = C.about.statement.split(' ').map((w, i) => `<span class="rv" style="--d:${(i * .08).toFixed(2)}">${esc(w)}</span>`).join(' ');
@@ -20,7 +101,18 @@ $('#brands').innerHTML = b1 + b1;
 
 /* ---------- tools ---------- */
 const AB = { 'Premiere Pro': 'Pr', 'After Effects': 'Ae', 'DaVinci Resolve': 'Dv', 'Photoshop': 'Ps', 'Blender': 'Bl', 'ChatGPT': 'Gp', 'Claude': 'Cl', 'Higgsfield': 'Hf' };
-const t1 = C.tools.map(([n, u]) => `<div class="tp lg"><i>${esc(AB[n] || n.slice(0, 2))}</i><b>${esc(n)}</b><span>${esc(u)}</span></div>`).join('');
+/* official logos: local marks first, then the selfh.st / LobeHub icon CDNs; the letter badge shows if none load */
+const SH = 'https://cdn.jsdelivr.net/gh/selfhst/icons/svg/', LH = 'https://cdn.jsdelivr.net/npm/@lobehub/icons-static-svg@latest/icons/';
+const DI = 'https://cdn.jsdelivr.net/gh/homarr-labs/dashboard-icons/svg/';
+const ICO = {
+  'Premiere Pro': ['icons/adobe-premiere-pro.svg'], 'After Effects': ['icons/adobe-after-effects.svg'], 'Photoshop': ['icons/adobe-photoshop.svg'],
+  'DaVinci Resolve': [SH + 'davinci-resolve.svg', 'icons/davinci-resolve.svg'], 'Blender': [SH + 'blender.svg', 'icons/blender.svg'],
+  'ChatGPT': ['icons/chatgpt.svg'], 'Claude': [SH + 'claude.svg', 'icons/claude.svg'], 'Higgsfield': ['icons/higgsfield.svg']
+};
+const MONO = {};
+window.icoNext = img => { const l = JSON.parse(img.dataset.alt || '[]'); if (l.length) { img.dataset.alt = JSON.stringify(l.slice(1)); img.src = l[0] } else img.parentElement.classList.add('nf') };
+const ico = n => { const l = ICO[n] || []; return l.length ? `<img src="${l[0]}" data-alt='${JSON.stringify(l.slice(1))}' alt="" loading="lazy" onload="this.parentElement.classList.add('ok')" onerror="icoNext(this)">` : '' };
+const t1 = C.tools.map(([n, u]) => `<div class="tp lg"><i class="${ICO[n] ? '' : 'nf'}${MONO[n] ? ' mono' : ''}">${ico(n)}<em>${esc(AB[n] || n.slice(0, 2))}</em></i><b>${esc(n)}</b><span>${esc(u)}</span></div>`).join('');
 $('#tools').innerHTML = t1 + t1;
 
 /* ---------- work ---------- */
@@ -32,7 +124,7 @@ function setStory(h) { story.classList.add('x'); clearTimeout(swT); swT = setTim
 function cover(p) { return p.cover ? `covers/${p.cover}.jpg` : `https://i.ytimg.com/vi/${p.videos[0].yt}/hqdefault.jpg` }
 function cardHTML(p, i) {
   const n = p.videos.length, real = p.videos.some(v => v.data);
-  const badge = p.mode === 'lead' ? 'Lead' : p.mode === 'render' ? '3D' : real ? 'Real cuts' : '';
+  const badge = p.mode === 'lead' ? 'Lead' : p.mode === 'render' ? '3D' : real && C.showTimeline ? 'Real cuts' : '';
   return `<button class="card lg pre" data-i="${i}" aria-label="Open ${esc(p.title)}"><div class="th"><i class="phx">${esc(p.title)}</i><span class="bgi" style="background-image:url('${esc(cover(p))}')"></span><span class="tag">${esc(p.tag)}</span>${badge ? `<span class="rb">${badge}</span>` : ''}${n > 1 ? `<span class="cnt">${n} videos</span>` : ''}<span class="pb lg">${PLAY}</span></div><div class="meta"><b>${esc(p.title)}</b><span>${esc(p.role)}</span></div></button>`;
 }
 function renderGrid(f) {
@@ -59,7 +151,7 @@ grid.addEventListener('pointermove', e => {
   const c = e.target.closest('.card'); if (!c || c.classList.contains('pre')) return;
   const r = c.getBoundingClientRect(), x = (e.clientX - r.left) / r.width, y = (e.clientY - r.top) / r.height;
   if (fine) { c.style.transform = `rotateY(${(x - .5) * 8}deg) rotateX(${(.5 - y) * 8}deg) translateY(-4px)`; c.style.setProperty('--mx', x * 100 + '%'); c.style.setProperty('--my', y * 100 + '%') }
-  const n = +c.dataset.i; if (n !== lastCard) { lastCard = n; const p = P[n]; setStory(`<b>${esc(p.title)}</b>${esc(p.story || p.role + '. Click to watch it with its timeline.')}`) }
+  const n = +c.dataset.i; if (n !== lastCard) { lastCard = n; const p = P[n]; setStory(`<b>${esc(p.title)}</b>${esc(p.story || p.role + (C.showTimeline ? '. Click to watch it with its timeline.' : '. Click to watch.'))}`) }
 });
 grid.addEventListener('pointerout', e => { const c = e.target.closest('.card'); if (c && !c.contains(e.relatedTarget)) c.style.transform = '' });
 grid.addEventListener('pointerleave', () => lastCard = -1);
@@ -106,10 +198,10 @@ const K = C.contact;
 $('#cfn').textContent = C.profile.firstName; $('#cln').textContent = C.profile.lastName;
 $('#ctitle').textContent = C.profile.title.split(' & ')[0] + ' · ' + C.profile.city;
 $('#ml').innerHTML = `
- <li><button data-copy="1">Email <em>${esc(K.email)}</em></button></li>
- <li><a href="https://wa.me/${esc(K.whatsapp)}" target="_blank" rel="noopener">WhatsApp <em>${esc(K.phoneDisplay)}</em></a></li>
- <li><a href="${esc(K.youtube)}" target="_blank" rel="noopener">YouTube <em>${esc(K.youtubeHandle)}</em></a></li>
- <li><a href="${esc(K.cv)}" target="_blank" rel="noopener">CV <em>Download PDF</em></a></li>`;
+ <li class="stg"><button data-copy="1">Email <em>${esc(K.email)}</em></button></li>
+ <li class="stg"><a href="https://wa.me/${esc(K.whatsapp)}" target="_blank" rel="noopener">WhatsApp <em>${esc(K.phoneDisplay)}</em></a></li>
+ <li class="stg"><a href="${esc(K.youtube)}" target="_blank" rel="noopener">YouTube <em>${esc(K.youtubeHandle)}</em></a></li>
+ <li class="stg"><a href="${esc(K.cv)}" target="_blank" rel="noopener">CV <em>Download PDF</em></a></li>`;
 $('#foot').textContent = `© ${new Date().getFullYear()} ${C.profile.fullName} · Edited with care in ${C.profile.city}`;
 const bc = $('#bc'), toast = $('#toast');
 function flash(msg) { toast.textContent = msg; toast.classList.add('on'); setTimeout(() => toast.classList.remove('on'), 1900) }
@@ -117,9 +209,47 @@ bc.addEventListener('click', async e => {
   const cp = e.target.closest('[data-copy]');
   if (cp) { e.stopPropagation(); try { await navigator.clipboard.writeText(K.email); flash('Email copied ✓') } catch (_) { location.href = 'mailto:' + K.email } return }
   if (e.target.closest('a')) return;
-  bc.classList.toggle('fl');
+  ripple(e); flip(e.clientX < bc.getBoundingClientRect().left + bc.offsetWidth / 2 ? -1 : 1);
 });
-bc.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === bc) { e.preventDefault(); bc.classList.toggle('fl') } });
+bc.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target === bc) { e.preventDefault(); flip(1) } });
+
+/* flip: the card lifts toward you, turns in the direction you tapped, overshoots a touch and settles;
+   a light sweep crosses the glass, the floor shadow shrinks while it is in the air, and the new side's text staggers in */
+let rot = 0, busy = false;
+const bsh = $('#bsh'), FR = $('#bc .fr'), BK = $('#bc .bk');
+const faceItems = f => [...f.querySelectorAll('.stg')];
+function flip(dir) {
+  if (busy) return; busy = true;
+  const a = rot, b = rot + 180 * dir, back = Math.round(b / 180) % 2 !== 0;
+  rot = b; bc.classList.toggle('fl', back);
+  const show = back ? BK : FR, hide = back ? FR : BK;
+  setTimeout(() => faceItems(hide).forEach(x => x.classList.remove('in')), reduceF ? 0 : 480);
+  faceItems(show).forEach((x, i) => { x.style.setProperty('--sd', (.6 + i * .08) + 's'); x.classList.remove('in') });
+  if (reduceF) { bc.style.transform = `rotateY(${b}deg)`; faceItems(show).forEach(x => x.classList.add('in')); busy = false; return }
+  const D = 1350;
+  /* wind-up away from the turn, lift and spin with a slight roll, overshoot, settle */
+  const an = bc.animate([
+    { transform: `translateZ(0) rotateY(${a}deg) rotateX(0deg) rotateZ(0deg) scale(1)`, easing: 'cubic-bezier(.3,0,.6,1)' },
+    { transform: `translateZ(-18px) rotateY(${a - 12 * dir}deg) rotateX(-3deg) rotateZ(${-1 * dir}deg) scale(.97)`, offset: .14, easing: 'cubic-bezier(.5,0,.3,1)' },
+    { transform: `translateZ(140px) rotateY(${a + 100 * dir}deg) rotateX(9deg) rotateZ(${2.5 * dir}deg) scale(1.06)`, offset: .5, easing: 'cubic-bezier(.15,.7,.3,1)' },
+    { transform: `translateZ(12px) rotateY(${b + 8 * dir}deg) rotateX(-2deg) rotateZ(0deg) scale(1.01)`, offset: .8, easing: 'cubic-bezier(.4,0,.3,1)' },
+    { transform: `translateZ(0) rotateY(${b - 2 * dir}deg) rotateX(.5deg) scale(1)`, offset: .92 },
+    { transform: `translateZ(0) rotateY(${b}deg) rotateX(0deg) rotateZ(0deg) scale(1)` }
+  ], { duration: D, fill: 'forwards' });
+  bsh.animate([{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.05)', opacity: 1, offset: .14 }, { transform: 'scale(.55,.45)', opacity: .3, offset: .5 }, { transform: 'scale(1.06)', opacity: 1, offset: .82 }, { transform: 'scale(1)', opacity: 1 }], { duration: D, easing: 'ease-in-out' });
+  $('#halo').animate([{ opacity: 0, transform: 'translate(-50%,-50%) translateZ(-60px) scale(.8)' }, { opacity: 1, offset: .5, transform: 'translate(-50%,-50%) translateZ(-60px) scale(1.15)' }, { opacity: 0, transform: 'translate(-50%,-50%) translateZ(-60px) scale(1)' }], { duration: D, easing: 'ease-in-out' });
+  [FR, BK].forEach(f => f.querySelector('.gl').animate([{ transform: 'skewX(-18deg) translateX(0)', opacity: 0 }, { opacity: 1, offset: .35 }, { transform: 'skewX(-18deg) translateX(420%)', opacity: 0 }], { duration: 1000, delay: 250, easing: 'cubic-bezier(.3,0,.2,1)' }));
+  requestAnimationFrame(() => faceItems(show).forEach(x => x.classList.add('in')));
+  an.finished.then(() => { bc.style.transform = `rotateY(${b}deg)`; an.cancel(); busy = false });
+}
+function ripple(e) {
+  if (reduceF) return; const f = (Math.round(rot / 180) % 2 !== 0) ? BK : FR, r = f.getBoundingClientRect(), d = document.createElement('span');
+  d.className = 'rip'; const back = f === BK; d.style.left = ((back ? r.right - e.clientX : e.clientX - r.left)) + 'px'; d.style.top = (e.clientY - r.top) + 'px'; f.appendChild(d);
+  d.animate([{ transform: 'scale(.4)', opacity: 1 }, { transform: 'scale(9)', opacity: 0 }], { duration: 700, easing: 'cubic-bezier(.2,.7,.3,1)' }).finished.then(() => d.remove());
+}
+const reduceF = matchMedia('(prefers-reduced-motion: reduce)').matches;
+/* invite a tap: a small peek of the card's edge the first time it scrolls into view */
+new IntersectionObserver((en, ob) => { if (en[0].isIntersecting && !reduceF) { ob.disconnect(); setTimeout(() => { if (!busy && rot === 0) bc.animate([{ transform: 'rotateY(0)' }, { transform: 'rotateY(-16deg)', offset: .4 }, { transform: 'rotateY(5deg)', offset: .75 }, { transform: 'rotateY(0)' }], { duration: 1300, easing: 'cubic-bezier(.4,0,.2,1)' }) }, 1100) } }, { threshold: .6 }).observe(bc);
 
 /* ---------- nav ---------- */
 const nav = $('#nav'), nbub = $('#nbub'), secs = ['about', 'work', 'experience', 'contact'];
@@ -205,7 +335,7 @@ function realRows(p,R){const n=R.shots.length,f=t=>{const x=Math.floor(t);return
  {id:'A1',name:'Soundtrack',h:54,items:[{s:0,e:R.dur,name:'Final mix · real waveform',fx:['Real audio from the final video'],c:C.mus,real:1}],a:1},
  {id:'A2',name:'Sound hits',h:28,items:R.hits.map(h=>({s:h,e:Math.min(R.dur,h+.3),name:'Sound hit',fx:['Strong peak detected in the audio'],c:C.sfx})),a:1}].filter(r=>r.items.length)}
 function realWave(R,s,e){const pk=R.peaks.slice(Math.floor(s*20),Math.ceil(e*20)),n=pk.length;let d='';pk.forEach((v,i)=>{const h=Math.max(.4,v*9.5);d+=`M${i} ${10-h}v${2*h}`});return`<svg viewBox="0 0 ${n} 20" preserveAspectRatio="none"><path d="${d}" stroke="#F4ECFF" stroke-width=".75"/></svg>`}
-function gen(p){if(p.mode!=='edit')return[];if(S.real)return realRows(p,S.real);
+function gen(p){if(p.mode!=='edit'||!window.CONTENT.showTimeline)return[];if(S.real)return realRows(p,S.real);
  const r=rng(p.seed),R=(a,b)=>a+r()*(b-a),Pk=a=>a[Math.floor(r()*a.length)];
  const titles=p.sound?['Lower third: Safety first','Title: Zone A','Callout: Wear PPE','Chapter title']:['Price callout','Title card','Lower third: Offer','Sticker pop'];
  const v1=[],v2=[],v3=[],v4=[],a1=[],a2=[],a3=[],a4=[];let t=0;
@@ -253,7 +383,7 @@ async function loadVideo(k,first){const P=S.proj,v=P.videos[k];S.vi=k;setPlay(fa
  if(S.proj!==P||S.vi!==k)return;
  const p={title:P.title,tag:P.tag,role:P.role,mode:P.mode,yt:v.yt,dur:S.real?S.real.dur:(v.dur||60),seed:7+k*13+P.title.length};
  S.p=p;S.t=0;S.playing=false;simKey='';lastCut=-1;S.rows=gen(p);S.sel=null;S.hw=innerWidth<700?96:138;
- const tl=P.mode==='edit';$('.tlp').style.display=tl?'':'none';$('.hdk').style.display=tl?'':'none';$('#zm').style.visibility=tl?'':'hidden';
+ const tl=P.mode==='edit'&&!!window.CONTENT.showTimeline;$('.tlp').style.display=tl?'':'none';$('.hdk').style.display=tl?'':'none';$('#zm').style.visibility=tl?'':'hidden';
  $('.tlp').classList.remove('in');
  requestAnimationFrame(()=>{if(tl){fit();render()}else{$('#inner').innerHTML='';$('#dur').textContent=tc(p.dur)}info(null);buildCuts();
   if(first){const scr=$('#scr');if(srcCard){const f=flyFrom(srcCard,scr,false);setTimeout(()=>{$('#pwrap').classList.add('show');f.style.opacity='0';setTimeout(()=>f.remove(),400)},720)}else $('#pwrap').classList.add('show')}
@@ -274,8 +404,8 @@ function render(){const p=S.p,pps=S.pps,W=Math.ceil(p.dur*pps),hw=S.hw;
  $('#inner').style.width=(hw+W+16)+'px';$('#inner').innerHTML=h+'<div class="ph" id="ph"></div>';
  $('#dur').textContent=tc(p.dur);paint(true)}
 
-function info(it){const el=$('#info');el.classList.add('sw');clearTimeout(swT);swT=setTimeout(()=>{
- if(!it||!S.rows.length){const m=S.p.mode;el.innerHTML=(m==='lead'?'<h3>Post-production lead</h3><div class="w">I led the team behind this film: planning the edit, running reviews and working with the client. The edit was cut by my team under my lead, so it plays here without a timeline.</div>':m==='render'?'<h3>3D render · Blender</h3><div class="w">A 3D concept built in Blender from open-source assets, with my own sound design. It plays without a timeline because it is a render rather than an edit.</div>':S.real?'<h3>Real cut timeline · '+S.real.shots.length+' shots</h3><div class="w">Every cut and the soundtrack waveform here come from the final video itself. Tap any clip.</div>':'<h3>Illustrative timeline</h3><div class="w">This timeline is a sample. The real cuts will appear once the video file is added.</div>')+(m==='edit'?'<div class="fxs"><span class="fx"><b>Tip</b> <span>Space to play · drag the ruler to scrub</span></span></div>':'')}
+function info(it){const el=$('#info');setTimeout(()=>{$('.info').style.display=el.innerHTML.trim()?'':'none'},260);el.classList.add('sw');clearTimeout(swT);swT=setTimeout(()=>{
+ if(!it||!S.rows.length){const m=S.p.mode;el.innerHTML=(m==='lead'?'<h3>Post-production lead</h3><div class="w">I led the team behind this film: planning the edit, running reviews and working with the client. The edit was cut by my team under my lead.</div>':m==='render'?'<h3>3D render · Blender</h3><div class="w">A 3D concept built in Blender from open-source assets, with my own sound design.</div>':!window.CONTENT.showTimeline?(S.proj.story?'<h3>The story</h3><div class="w">'+esc(S.proj.story)+'</div>':''):S.real?'<h3>Real cut timeline · '+S.real.shots.length+' shots</h3><div class="w">Every cut and the soundtrack waveform here come from the final video itself. Tap any clip.</div>':'<h3>Illustrative timeline</h3><div class="w">This timeline is a sample. The real cuts will appear once the video file is added.</div>')+(m==='edit'&&window.CONTENT.showTimeline?'<div class="fxs"><span class="fx"><b>Tip</b> <span>Space to play · drag the ruler to scrub</span></span></div>':'')}
  else{const rw=S.rows[it[0]],c=rw.items[it[1]];el.innerHTML=`<h3>${esc(c.name)}</h3><div class="w">${esc(rw.id)} · ${esc(rw.name)} · ${tc(c.s)} to ${tc(c.e)}</div><div class="fxs">${c.fx.map(f=>`<span class="fx"><b>fx</b> <span>${esc(f)}</span></span>`).join('')}</div>`}
  el.classList.remove('sw')},200)}
 
